@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SecureDoc Watermark FIXED</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+"https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+</script>
+
+<style>
+*{margin:0;padding:0;box-sizing:border-box;}
+body{font-family:Segoe UI;background:linear-gradient(135deg,#667eea,#764ba2);padding:20px;}
+.container{max-width:1100px;margin:auto;background:#fff;border-radius:20px;overflow:hidden;}
+.header{background:linear-gradient(135deg,#4facfe,#00f2fe);color:#fff;padding:20px;text-align:center;}
+.main{display:grid;grid-template-columns:1fr 1fr;gap:25px;padding:25px;}
+.box{padding:20px;border-radius:15px;box-shadow:0 10px 25px rgba(0,0,0,0.1);}
+.upload{border:2px dashed #4facfe;padding:25px;text-align:center;cursor:pointer;}
+.btn{width:100%;padding:12px;border:none;border-radius:30px;background:#4facfe;color:#fff;margin-top:10px;cursor:pointer;}
+.btn:disabled{opacity:0.5;}
+.option{padding:10px;border:1px solid #ccc;margin-top:5px;cursor:pointer;}
+.active{background:#4facfe;color:#fff;}
+canvas{max-width:100%;}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+<div class="header">
+<h2>🛡️ SecureDoc Watermark FIXED</h2>
+<p>Visible + Invisible + Working Verification</p>
+</div>
+
+<div class="main">
+
+<!-- LEFT -->
+<div class="box">
+<div class="upload" id="uploadArea">
+Click or Drop File
+<input type="file" id="fileInput" hidden>
+</div>
+
+<p id="fileName"></p>
+
+<button class="btn" id="verifyBtn">🔍 Verify</button>
+<button class="btn" id="downloadBtn" disabled>Download</button>
+
+<p id="verifyResult"></p>
+</div>
+
+<!-- RIGHT -->
+<div class="box">
+
+<input id="text" value="CONFIDENTIAL" style="width:100%;padding:10px;">
+
+<div>
+<div class="option active" data-type="invisible">Invisible</div>
+<div class="option" data-type="visible">Visible</div>
+</div>
+
+<button class="btn" id="applyBtn" disabled>Apply Watermark</button>
+
+<canvas id="canvas"></canvas>
+
+</div>
+
+</div>
+</div>
+
+<script>
+
+class App{
+constructor(){
+this.file=null;
+this.blob=null;
+this.mode="invisible";
+
+/* ✅ FIX: permanent ID stored in localStorage */
+this.userId = localStorage.getItem("WM_ID");
+
+if(!this.userId){
+this.userId = "WM_" + crypto.randomUUID();
+localStorage.setItem("WM_ID", this.userId);
+}
+
+this.canvas=document.getElementById("canvas");
+this.ctx=this.canvas.getContext("2d");
+
+this.init();
+}
+
+init(){
+const input=document.getElementById("fileInput");
+const upload=document.getElementById("uploadArea");
+
+upload.onclick=()=>input.click();
+input.onchange=(e)=>this.load(e.target.files[0]);
+
+upload.ondragover=(e)=>e.preventDefault();
+upload.ondrop=(e)=>{e.preventDefault();this.load(e.dataTransfer.files[0]);};
+
+document.getElementById("applyBtn").onclick=()=>this.apply();
+document.getElementById("downloadBtn").onclick=()=>this.download();
+document.getElementById("verifyBtn").onclick=()=>this.verify();
+
+document.querySelectorAll(".option").forEach(opt=>{
+opt.onclick=()=>{
+document.querySelectorAll(".option").forEach(o=>o.classList.remove("active"));
+opt.classList.add("active");
+this.mode=opt.dataset.type;
+};
+});
+}
+
+load(file){
+if(!file) return;
+
+this.file=file;
+this.blob=null;
+
+document.getElementById("fileName").innerText=file.name;
+document.getElementById("applyBtn").disabled=false;
+document.getElementById("downloadBtn").disabled=true;
+this.preview();
+}
+
+async preview(){
+const buf=await this.file.arrayBuffer();
+const pdf=await pdfjsLib.getDocument(buf).promise;
+const page=await pdf.getPage(1);
+
+const vp=page.getViewport({scale:1});
+this.canvas.width=vp.width;
+this.canvas.height=vp.height;
+
+page.render({canvasContext:this.ctx,viewport:vp});
+}
+
+/* ✅ APPLY */
+async apply(){
+
+const text=document.getElementById("text").value;
+if(!text) return alert("Enter text");
+
+document.getElementById("applyBtn").disabled=true;
+
+const pdf=await PDFLib.PDFDocument.load(await this.file.arrayBuffer());
+const pages=pdf.getPages();
+
+pages.forEach(p=>{
+const {width,height}=p.getSize();
+
+if(this.mode==="invisible"){
+
+p.drawText(text,{
+x:width*0.3,
+y:height*0.5,
+size:10,
+opacity:0.05,
+rotate:PDFLib.degrees(30)
+});
+
+}else{
+
+p.drawText(text,{
+x:width/2-80,
+y:height/2,
+size:40,
+opacity:0.3,
+rotate:PDFLib.degrees(-45)
+});
+}
+
+/* 🔥 IMPORTANT: hidden metadata (FOR VERIFICATION) */
+pdf.setTitle("WMID:" + this.userId);
+});
+
+this.blob = new Blob([await pdf.save()],{type:"application/pdf"});
+
+document.getElementById("applyBtn").disabled=false;
+document.getElementById("downloadBtn").disabled=false;
+}
+
+/* DOWNLOAD */
+download(){
+const url=URL.createObjectURL(this.blob);
+const a=document.createElement("a");
+a.href=url;
+a.download="watermarked_"+this.file.name;
+a.click();
+}
+
+/* 🔍 FIXED VERIFICATION */
+async verify(){
+
+if(!this.file) return alert("Upload file first");
+
+const pdf=await PDFLib.PDFDocument.load(await this.file.arrayBuffer());
+
+const title = pdf.getTitle(); // ✅ REAL CHECK
+
+if(title.includes(this.userId)){
+document.getElementById("verifyResult").innerText="✅ VERIFIED - Owner Match Found";
+}else{
+document.getElementById("verifyResult").innerText="❌ NOT VERIFIED";
+}
+}
+
+}
+
+new App();
+
+</script>
+
+</body>
+</html>
